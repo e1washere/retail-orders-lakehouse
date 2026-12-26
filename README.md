@@ -1,67 +1,48 @@
-# Retail Orders Lakehouse
+# When is a repeated purchase a duplicate?
 
-**Incremental retail order processing with PySpark, Delta Lake and Azure Databricks.**
+Running `DISTINCT` on all four fields in the CDNOW purchase archive cuts the total by **$4,332.88**. The file has a customer, a date, a CD count and a dollar amount. Two purchases by the same customer on the same day can match on all four. There is no transaction ID to settle the question.
 
-Independent engineering portfolio project · synthetic data · deployable job configuration (not a live cloud deployment).
+| CDNOW master file | Rows | Sum of transaction values |
+| --- | ---: | ---: |
+| As published | 69,659 | $2,500,315.63 |
+| After removing identical tuples | 69,404 | $2,495,982.75 |
 
-A retailer receives order snapshots across separate batches. Duplicate deliveries, late updates and cancellations can double-count paid revenue or leave obsolete records in reporting. This pipeline transforms immutable JSONL order events into a reconciled daily paid-order-value table while preserving the original records and history.
+The difference spans 153 of 546 days. It measures the effect of a deduplication rule. The archive alone cannot tell us how many of the 255 discarded rows were legitimate purchases.
 
-## Architecture
+## Reproduce the comparison
 
-```mermaid
-flowchart LR
-    A[JSONL on ADLS Gen2 or local disk] --> B[Bronze: raw events]
-    B --> Q[Quarantine: invalid rows]
-    B --> E[Silver: order version history]
-    E --> S[Silver: current order state]
-    S --> G[Gold: daily paid value]
-    G --> BI[SQL / BI]
-    S --> M[Audit & reconciliation]
-    G --> M
-```
-
-- **Incremental CDC:** full snapshots keyed by `(order_id, version)`; Delta `MERGE` retains history and applies only higher versions to current state.
-- **Data quality and replay:** explicit schema, structured validation reasons, duplicate handling, immutable-batch checks and conflict detection across historical versions.
-- **Correct reporting:** integer cents, only latest `PAID` orders, cancellations removed, old groups removed on corrections, reconciliation against current state.
-- **Azure-ready delivery:** a parameterized Azure Databricks bundle on existing compute, with an authorized ADLS Gen2 storage root. No embedded credentials or automatic cloud provisioning.
-
-## Demonstration
-
-The included two synthetic batches simulate 14 source rows: repeated payloads, malformed/invalid events, a late older version, cancellation, a changed country/date and a newly paid order. Values below are fixture expectations, not measured commercial performance.
-
-| Successful batch | Raw rows | Invalid rows | Distinct valid events | Current paid orders | Gross paid value |
-|---|---:|---:|---:|---:|---:|
-| `001` | 7 | 2 | 4 | 3 | $200.00 |
-| `002` | 7 | 1 | 5 | 4 | $160.00 |
-
-Expected final Gold table:
-
-| Order date | Country | Paid orders | Gross paid value |
-|---|---|---:|---:|
-| 2026-01-01 | PL | 2 | $95.00 |
-| 2026-01-01 | US | 1 | $52.00 |
-| 2026-01-02 | US | 1 | $13.00 |
-
-The older version of order C must not overwrite v2. The cancellation of A removes its $120 paid value. Replaying either batch must leave the final paid value at $160, the event history at nine distinct versions and the current state at five orders.
-
-A deterministic [synthetic generator](scripts/generate_orders.py) also produces larger cases and an independent reference result (`expected.json`).
-
-```bash
-python scripts/generate_orders.py --orders 10000 --seed 42 --output /tmp/retail-synthetic
-```
-
-**Verified locally:** 10,000 synthetic orders / 13,709 input rows; 7,272 paid orders and 180,229,774 cents across 150 date-country groups. The Spark transformation test matched the independent Python oracle for every group. This verifies transformation correctness, not Delta storage performance.
-
-## Run locally
-
-Python 3.11 and Java 17 recommended (Spark 3.5 / Delta 3.2). First local Delta run downloads the official JVM artifacts through Maven. No Azure subscription is required. Use a new dedicated output directory.
+Use Python 3.11 and Java 17. The [Spark script](scripts/cdnow.py) verifies the input checksum, compares daily counts and cents with a separate Python Decimal calculation, then applies `distinct()`. It reads the [CDNOW master cohort](https://www.brucehardie.com/notes/026/notes_on_CDNOW_master.pdf) from the pinned Lifetimes distribution. No customer records are committed here.
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
+python -m pip install --no-deps --target .venv/cdnow Lifetimes==0.11.3
 export SPARK_LOCAL_IP=127.0.0.1
+python -m scripts.cdnow .venv/cdnow/lifetimes/datasets/CDNOW_master.txt
+```
 
+## What would make retries safe?
+
+The [Delta pipeline](src/lakehouse.py) explores a stronger source contract with two **synthetic** batches. CDNOW has no order versions or payment states, so these tests use separate fixtures. No IDs or cancellations were inferred from the archive.
+
+Each source row carries a full order snapshot. The producer guarantees that an order version is immutable. That lets the pipeline distinguish three cases:
+
+| Incoming snapshot | Decision |
+| --- | --- |
+| Same order, version and normalized payload | Keep one history entry, even on a retry |
+| Same order and version, different payload | Stop the batch and report the conflict |
+| Previously unseen older version | Add to history, leave the current order alone |
+
+Follow order C in [batch 1](data/batch_001.jsonl) and [batch 2](data/batch_002.jsonl). Version 2 says PAID. Version 1 arrives later with a newer timestamp and says PLACED. Sorting by timestamp would remove $70 from the report. The merge updates an existing order only when `s.version > t.version`.
+
+A separate failure can hide behind a correct grand total. Moving a US sale to Poland leaves both the count and total unchanged. The [regression test](tests/test_transforms.py#L134) checks that reconciliation rejects that report before publication.
+
+## Run the Delta example
+
+The first local run downloads Delta JVM artifacts through Maven. Use a fresh output directory.
+
+```bash
 python src/lakehouse.py --local --source data/batch_001.jsonl \
   --batch-id 001 --root local-lakehouse
 python src/lakehouse.py --local --source data/batch_002.jsonl \
@@ -83,29 +64,8 @@ python -m pytest -m 'not delta' -q
 RUN_DELTA_INTEGRATION=1 python -m pytest -m delta -q
 ```
 
-**Local result: 20 Spark checks passed** (including the 10,000-order case; the physical Delta test was deselected). The CI workflow is configured to run these as separate jobs on Java 17 and Python 3.11; it does not deploy infrastructure. Check the Actions tab for the current result. The local execution environment could not resolve external Maven artifacts; physical Delta integration was not verified there. The transformation tests are independent of Delta and run in local Spark. Cloud bundle validation and deployment require a real workspace and authorization.
+## Limits
 
-## Azure Databricks
+Gold rebuilds the daily report from current orders so corrections can remove obsolete groups. This costs a full scan. The job assumes a single writer and commits each table separately. See [recovery and storage decisions](docs/design.md) for what happens after a partial write.
 
-The [job bundle](databricks.yml) uses an existing authorized cluster with a compatible Databricks Runtime and an exclusive storage root. Prepare an ADLS Gen2 landing location and Delta output prefix through your approved Unity Catalog/storage access mechanism, and stage the synthetic files. Authenticate the Databricks CLI to your workspace using approved authentication. Do not copy tokens into this repository.
-
-```bash
-# Set these to your actual authorized existing environment.
-export BUNDLE_VAR_cluster_id='<existing-cluster-id>'
-export BUNDLE_VAR_lakehouse_root='abfss://<container>@<account>.dfs.core.windows.net/retail-demo/lakehouse'
-
-databricks bundle validate -t dev
-# Explicit cloud operations; may incur compute/storage cost.
-databricks bundle deploy -t dev
-databricks bundle run -t dev --params \
-  'source_uri=abfss://<container>@<account>.dfs.core.windows.net/retail-demo/landing/batch_001.jsonl,batch_id=001' retail_orders
-# Run again with batch_002.jsonl and batch_id=002.
-```
-
-The bundle does not provision compute or storage, schedule runs or manage credentials. See [Azure deployment model](docs/design.md#azure-databricks-deployment-model) for required access and caveats.
-
-## Engineering tradeoffs
-
-Bronze and Silver are incremental. Gold is an atomic full rebuild of the **current-state aggregate**, deliberately avoiding stale groups after corrections. The pipeline uses a single-writer contract; Delta transactions are atomic per table, not across the whole pipeline. If a batch fails after a partial write, retry that immutable batch before processing the next one. This is a bounded portfolio demonstration, with no production SLA, performance benchmark, cloud deployment or real customer data claimed. The next scaling step would be impacted-partition Gold recomputation, governed external tables and operational monitoring.
-
-**Built for the portfolio of [Ivan Stankevich](https://github.com/e1washere).**
+The [Databricks job](databricks.yml) is an untested deployment configuration for an existing cluster. All reported measurements come from local processing. [CI](https://github.com/e1washere/retail-orders-lakehouse/actions) runs the Spark and Delta fixture tests separately.

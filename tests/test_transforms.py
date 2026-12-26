@@ -129,3 +129,10 @@ def test_generated_scale_scenario(spark, tmp_path):
              "paid_orders": r.paid_orders, "gross_paid_cents": int(r.gross_paid_cents)}
             for r in gold.orderBy("order_date", "country", "currency").collect()]
     assert data == expected["gold"]
+
+
+def test_reconciliation_rejects_misallocated_sales(spark):
+    current = events(spark, [base(country="US")])
+    wrong_country = daily_revenue(current).withColumn("country", F.lit("PL"))
+    with pytest.raises(RuntimeError, match="reconciliation"):
+        reconcile(current, wrong_country)

@@ -137,13 +137,19 @@ def daily_revenue(current: DataFrame) -> DataFrame:
 
 
 def reconcile(current: DataFrame, gold: DataFrame) -> dict:
-    expected = current.filter(F.col("status") == "PAID").agg(
-        F.count("*").alias("count"), F.sum(F.col("amount_cents").cast("decimal(38,0)")).alias("cents")).first()
-    observed = gold.agg(F.sum("paid_orders").alias("count"), F.sum("gross_paid_cents").alias("cents")).first()
-    result = {"paid_orders": int(observed["count"] or 0), "gross_paid_cents": int(observed["cents"] or 0)}
-    if result != {"paid_orders": int(expected["count"]), "gross_paid_cents": int(expected["cents"] or 0)}:
-        raise RuntimeError("Gold reconciliation failed")
-    return result
+    # Global totals can balance even when sales move to the wrong day or country.
+    keys = ["order_date", "country", "currency"]
+    expected = (current.where(F.col("status") == "PAID").groupBy(*keys)
+                .agg(F.count("*").alias("paid_orders"),
+                     F.sum(F.col("amount_cents").cast("decimal(38,0)")).alias("gross_paid_cents")))
+    actual = gold.select(*expected.columns)
+    # Compare both ways, including duplicate groups. Column order matters for exceptAll.
+    differences = expected.exceptAll(actual).unionByName(actual.exceptAll(expected))
+    if differences.take(1):
+        raise RuntimeError("Gold reconciliation failed at day/country/currency level")
+    observed = actual.agg(F.sum("paid_orders").alias("count"), F.sum("gross_paid_cents").alias("cents")).first()
+    return {"paid_orders": int(observed["count"] or 0), "gross_paid_cents": int(observed["cents"] or 0)}
+
 
 
 @dataclass(frozen=True)
