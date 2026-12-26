@@ -1,0 +1,7 @@
+{"event_id":"A-1","order_id":"A","version":1,"event_ts":"2026-01-02T10:00:00Z","order_date":"2026-01-01","customer_id":"customer-A","country":"US","amount_cents":12000,"currency":"USD","status":"PAID"}
+{"event_id":"B-1","order_id":"B","version":1,"event_ts":"2026-01-02T10:00:00Z","order_date":"2026-01-01","customer_id":"customer-B","country":"US","amount_cents":5000,"currency":"USD","status":"PLACED"}
+{"event_id":"C-2","order_id":"C","version":2,"event_ts":"2026-01-02T10:00:00Z","order_date":"2026-01-01","customer_id":"customer-C","country":"PL","amount_cents":7000,"currency":"USD","status":"PAID"}
+{"event_id":"D-1","order_id":"D","version":1,"event_ts":"2026-01-02T10:00:00Z","order_date":"2026-01-01","customer_id":"customer-D","country":"CA","amount_cents":1000,"currency":"USD","status":"PAID"}
+{"event_id":"A-1","order_id":"A","version":1,"event_ts":"2026-01-02T10:00:00Z","order_date":"2026-01-01","customer_id":"customer-A","country":"US","amount_cents":12000,"currency":"USD","status":"PAID"}
+{"event_id":"bad-1","order_id":"bad","version":1,"event_ts":"2026-01-02T10:00:00Z","order_date":"2026-01-01","customer_id":"customer-bad","country":"US","amount_cents":-50,"currency":"USD","status":"PAID"}
+{invalid json

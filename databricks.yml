@@ -1,0 +1,33 @@
+bundle:
+  name: retail-orders-lakehouse
+
+variables:
+  cluster_id:
+    description: ID of an existing authorized Azure Databricks cluster with Delta support
+  lakehouse_root:
+    description: Exclusive ADLS Gen2 root URI, authorized for the executing identity
+
+resources:
+  jobs:
+    retail_orders:
+      name: retail-orders-lakehouse
+      max_concurrent_runs: 1
+      parameters:
+        - name: source_uri
+          default: ""
+        - name: batch_id
+          default: ""
+      tasks:
+        - task_key: process_orders
+          existing_cluster_id: ${var.cluster_id}
+          spark_python_task:
+            python_file: ./src/lakehouse.py
+            parameters:
+              - "--source={{job.parameters.source_uri}}"
+              - "--root=${var.lakehouse_root}"
+              - "--batch-id={{job.parameters.batch_id}}"
+
+targets:
+  dev:
+    default: true
+    mode: development

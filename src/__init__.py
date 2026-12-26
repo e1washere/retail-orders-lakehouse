@@ -1,0 +1,1 @@
+"""Retail order lakehouse pipeline."""

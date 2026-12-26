@@ -1,0 +1,7 @@
+{"event_id":"A-2","order_id":"A","version":2,"event_ts":"2026-01-02T10:00:00Z","order_date":"2026-01-01","customer_id":"customer-A","country":"US","amount_cents":12000,"currency":"USD","status":"CANCELLED"}
+{"event_id":"B-2","order_id":"B","version":2,"event_ts":"2026-01-02T10:00:00Z","order_date":"2026-01-01","customer_id":"customer-B","country":"US","amount_cents":5200,"currency":"USD","status":"PAID"}
+{"event_id":"C-1","order_id":"C","version":1,"event_ts":"2026-01-03T10:00:00Z","order_date":"2026-01-01","customer_id":"customer-C","country":"PL","amount_cents":7000,"currency":"USD","status":"PLACED"}
+{"event_id":"D-2","order_id":"D","version":2,"event_ts":"2026-01-02T10:00:00Z","order_date":"2026-01-02","customer_id":"customer-D","country":"US","amount_cents":1300,"currency":"USD","status":"PAID"}
+{"event_id":"E-1","order_id":"E","version":1,"event_ts":"2026-01-02T10:00:00Z","order_date":"2026-01-01","customer_id":"customer-E","country":"PL","amount_cents":2500,"currency":"USD","status":"PAID"}
+{"amount_cents": 5200, "country": "US", "currency": "USD", "customer_id": "customer-B", "event_id": "B-2", "event_ts": "2026-01-02T10:00:00Z", "order_date": "2026-01-01", "order_id": "B", "status": "PAID", "version": 2}
+{"event_id":"bad2-1","order_id":"bad2","version":1,"event_ts":"2026-01-02T10:00:00Z","order_date":"2026-01-01","customer_id":"customer-bad2","country":"US","amount_cents":1250,"currency":"EUR","status":"PAID"}
